@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>圖層開合對照 · Layer Compare</title>
+<style>
+  :root { --orange:#f97316; --ink:#1f2937; --muted:#6b7280; --line:#e5e7eb; --bg:#f8fafc; --card:#fff; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"PingFang TC","Microsoft JhengHei",sans-serif; background:var(--bg); color:var(--ink); }
+  header { padding:28px 20px 8px; max-width:980px; margin:0 auto; }
+  h1 { margin:0 0 8px; font-size:28px; }
+  p.intro { margin:0; color:var(--muted); line-height:1.7; }
+  main { max-width:980px; margin:0 auto; padding:16px 20px 48px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:16px; margin:14px 0; }
+  .steps { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+  @media (max-width:640px){ .steps{grid-template-columns:1fr;} }
+  .step h2 { font-size:15px; margin:0 0 6px; }
+  .step p { margin:0 0 10px; color:var(--muted); font-size:13px; }
+  input[type=file]{ display:none; }
+  .btn { display:inline-block; border:1px solid var(--line); background:#fff; border-radius:999px; padding:10px 16px; font-size:15px; cursor:pointer; }
+  .btn.primary { background:var(--orange); border-color:var(--orange); color:#fff; font-weight:700; }
+  .btn:disabled { opacity:.45; cursor:default; }
+  .tabs { display:flex; gap:8px; margin:4px 0 12px; }
+  .tab { border:1px solid var(--line); background:#fff; border-radius:999px; padding:9px 16px; cursor:pointer; font-size:15px; }
+  .tab.active { background:var(--ink); color:#fff; border-color:var(--ink); }
+  .stage { position:relative; border:1px solid var(--line); border-radius:14px; overflow:hidden; background:
+    repeating-conic-gradient(#f3f4f6 0% 25%, #fff 0% 50%) 0 0 / 24px 24px; min-height:280px; display:flex; align-items:center; justify-content:center; }
+  canvas { max-width:100%; max-height:62vh; width:auto; height:auto; display:block; }
+  .empty { color:var(--muted); padding:48px 20px; text-align:center; line-height:1.7; }
+  .controls { display:flex; flex-wrap:wrap; gap:12px; align-items:center; margin-top:14px; }
+  .controls label { font-size:14px; color:var(--muted); }
+  input[type=range]{ width:180px; accent-color:var(--orange); }
+  .layers { display:grid; gap:8px; margin-top:12px; }
+  .layer { display:flex; gap:10px; align-items:center; border:1px solid var(--line); border-radius:12px; padding:8px 10px; background:#fff; }
+  .layer img { width:56px; height:56px; object-fit:contain; background:#f3f4f6; border-radius:8px; }
+  .layer .name { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:14px; }
+  .layer button { border:1px solid var(--line); background:#fff; border-radius:8px; padding:6px 9px; cursor:pointer; }
+  footer { color:var(--muted); font-size:13px; line-height:1.8; }
+  .orig { font-size:13px; color:var(--muted); margin-top:8px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>圖層開合對照</h1>
+  <p class="intro">放一張原圖和幾張白底圖層，看它們拆開、合起，再跟原圖左右對比。圖片只在你的裝置裡處理，不會上傳。</p>
+</header>
+<main>
+  <div class="card steps">
+    <div class="step">
+      <h2>步驟 1 · 選原圖</h2>
+      <p>完整的那一張</p>
+      <label class="btn" for="origInput">選擇原圖</label>
+      <input id="origInput" type="file" accept="image/*">
+      <div class="orig" id="origName">尚未選擇原圖</div>
+    </div>
+    <div class="step">
+      <h2>步驟 2 · 選圖層</h2>
+      <p>可一次選多張，白底會自動去白底</p>
+      <label class="btn" for="layerInput">選擇圖層</label>
+      <input id="layerInput" type="file" accept="image/*" multiple>
+      <div class="orig">透明背景的圖保持原樣；原圖跟圖層大小不同時會自動對齊。</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="tabs">
+      <button class="tab active" id="tabOpen" type="button">開合</button>
+      <button class="tab" id="tabSplit" type="button">分割對比</button>
+    </div>
+    <div class="stage" id="stage">
+      <div class="empty" id="empty">選好圖層後，這裡會顯示畫面。</div>
+      <canvas id="cv" hidden></canvas>
+    </div>
+    <div class="controls">
+      <button class="btn primary" id="toggleBtn" type="button" disabled>合起</button>
+      <label>展開程度 <input id="spread" type="range" min="0" max="100" value="0"> <span id="spreadVal">0%</span></label>
+      <label>去白底門檻 <input id="thresh" type="range" min="200" max="252" value="242"> <span id="threshVal">242</span></label>
+      <label><input id="dewhite" type="checkbox" checked> 自動去白底</label>
+      <button class="btn" id="downloadBtn" type="button" disabled>下載合起的圖 (PNG)</button>
+    </div>
+    <div class="layers" id="layerList"></div>
+  </div>
+
+  <footer>
+    使用說明：先選原圖，再選圖層。開合模式用滑桿或「合起／展開」按鈕看圖層拆開與合起；分割對比模式在畫布上左右拖動分隔線，左邊是圖層合起的結果，右邊是原圖。所有圖片都在本機用 Canvas 處理，不會上傳到任何伺服器。
+  </footer>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const cv = $('cv'), ctx = cv.getContext('2d');
+let orig = null; // {img, name, w, h}
+let layers = []; // {id, name, img, visible:true}
+let mode = 'open';
+let spread = 0; // 0 = combined, 100 = fully spread
+let isOpen = false;
+let splitX = 0.5;
+let draggingSplit = false;
+
+function loadImage(file){
+  return new Promise((res, rej)=>{
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = ()=>{ URL.revokeObjectURL(url); res(img); };
+    img.onerror = rej;
+    img.src = url;
+  });
+}
+function fitDraw(targetCtx, img, W, H){
+  const s = Math.min(W / img.naturalWidth, H / img.naturalHeight);
+  const w = img.naturalWidth * s, h = img.naturalHeight * s;
+  const x = (W - w) / 2, y = (H - h) / 2;
+  targetCtx.drawImage(img, x, y, w, h);
+}
+function processLayer(img){
+  const W = orig.w, H = orig.h;
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const cctx = c.getContext('2d');
+  fitDraw(cctx, img, W, H);
+  if (!$('dewhite').checked) return c;
+  const t = +$('thresh').value;
+  const d = cctx.getImageData(0, 0, W, H), px = d.data;
+  for (let i = 0; i < px.length; i += 4){
+    if (px[i+3] === 0) continue;
+    const m = Math.min(px[i], px[i+1], px[i+2]);
+    if (m >= t) px[i+3] = 0;
+    else if (m > t - 24) px[i+3] = Math.round(px[i+3] * (t - m) / 24);
+  }
+  cctx.putImageData(d, 0, 0);
+  return c;
+}
+function render(){
+  if (!orig || !layers.length){ $('empty').hidden = false; cv.hidden = true; $('toggleBtn').disabled = true; $('downloadBtn').disabled = true; return; }
+  $('empty').hidden = true; cv.hidden = false;
+  cv.width = orig.w; cv.height = orig.h;
+  const vis = layers.filter(l => l.visible);
+  // combined (spread = 0) offscreen
+  const combined = document.createElement('canvas'); combined.width = orig.w; combined.height = orig.h;
+  const cc = combined.getContext('2d');
+  vis.forEach(l => cc.drawImage(processLayer(l.img), 0, 0));
+  if (mode === 'split'){
+    ctx.clearRect(0, 0, orig.w, orig.h);
+    const x = Math.round(orig.w * splitX);
+    ctx.drawImage(combined, 0, 0, x, orig.h, 0, 0, x, orig.h);
+    ctx.drawImage(orig.img, x, 0, orig.w - x, orig.h, x, 0, orig.w - x, orig.h);
+    ctx.fillStyle = '#f97316'; ctx.fillRect(x - 2, 0, 4, orig.h);
+  } else {
+    ctx.clearRect(0, 0, orig.w, orig.h);
+    const n = vis.length, maxOff = orig.w * 0.22 * (spread / 100);
+    vis.forEach((l, i)=>{
+      const off = n <= 1 ? 0 : (i - (n - 1) / 2) * maxOff;
+      ctx.drawImage(processLayer(l.img), off, 0);
+    });
+  }
+  $('toggleBtn').disabled = false; $('downloadBtn').disabled = false;
+  $('toggleBtn').textContent = spread > 50 ? '合起' : '展開';
+}
+function animateSpread(to){
+  const from = spread, t0 = performance.now();
+  function step(t){
+    const p = Math.min(1, (t - t0) / 350);
+    spread = from + (to - from) * (1 - Math.pow(1 - p, 3));
+    $('spread').value = Math.round(spread); $('spreadVal').textContent = Math.round(spread) + '%';
+    render();
+    if (p < 1) requestAnimationFrame(step);
+  }
+  requestAnimationFrame(step);
+}
+function refreshList(){
+  const el = $('layerList'); el.innerHTML = '';
+  layers.forEach((l, i)=>{
+    const row = document.createElement('div'); row.className = 'layer';
+    const thumb = document.createElement('img'); thumb.src = l.img.src; thumb.alt = l.name;
+    const name = document.createElement('div'); name.className = 'name'; name.textContent = (i+1) + '. ' + l.name;
+    const eye = document.createElement('button'); eye.type='button'; eye.textContent = l.visible ? '👁' : '隱藏';
+    eye.onclick = ()=>{ l.visible = !l.visible; refreshList(); render(); };
+    const up = document.createElement('button'); up.type='button'; up.textContent = '↑';
+    up.onclick = ()=>{ if (i>0){ [layers[i-1],layers[i]]=[layers[i],layers[i-1]]; refreshList(); render(); } };
+    const del = document.createElement('button'); del.type='button'; del.textContent = '刪除';
+    del.onclick = ()=>{ layers.splice(i,1); refreshList(); render(); };
+    row.append(thumb, name, eye, up, del); el.appendChild(row);
+  });
+}
+$('origInput').addEventListener('change', async e=>{
+  const f = e.target.files[0]; if (!f) return;
+  const img = await loadImage(f);
+  orig = { img, name: f.name, w: img.naturalWidth, h: img.naturalHeight };
+  $('origName').textContent = '原圖：' + f.name + '（' + img.naturalWidth + ' × ' + img.naturalHeight + '）';
+  render();
+});
+$('layerInput').addEventListener('change', async e=>{
+  if (!orig){ alert('請先選原圖。'); e.target.value=''; return; }
+  for (const f of e.target.files){
+    const img = await loadImage(f);
+    layers.push({ id: Date.now()+Math.random(), name: f.name, img, visible: true });
+  }
+  e.target.value=''; refreshList(); render();
+});
+$('spread').addEventListener('input', e=>{ spread = +e.target.value; $('spreadVal').textContent = spread + '%'; render(); });
+$('thresh').addEventListener('input', e=>{ $('threshVal').textContent = e.target.value; render(); });
+$('dewhite').addEventListener('change', render);
+$('toggleBtn').addEventListener('click', ()=> animateSpread(spread > 50 ? 0 : 100));
+$('tabOpen').addEventListener('click', ()=>{ mode='open'; $('tabOpen').classList.add('active'); $('tabSplit').classList.remove('active'); render(); });
+$('tabSplit').addEventListener('click', ()=>{ mode='split'; $('tabSplit').classList.add('active'); $('tabOpen').classList.remove('active'); render(); });
+function splitPos(e){
+  const r = cv.getBoundingClientRect();
+  const x = (e.touches ? e.touches[0].clientX : e.clientX) - r.left;
+  return Math.max(0.05, Math.min(0.95, x / r.width));
+}
+cv.addEventListener('pointerdown', e=>{ if (mode==='split'){ draggingSplit = true; splitX = splitPos(e); render(); } });
+window.addEventListener('pointermove', e=>{ if (draggingSplit){ splitX = splitPos(e); render(); } });
+window.addEventListener('pointerup', ()=> draggingSplit = false);
+$('downloadBtn').addEventListener('click', ()=>{
+  if (!orig) return;
+  const c = document.createElement('canvas'); c.width = orig.w; c.height = orig.h;
+  const cc = c.getContext('2d');
+  layers.filter(l=>l.visible).forEach(l => cc.drawImage(processLayer(l.img), 0, 0));
+  const a = document.createElement('a'); a.download = 'layer-compare-combined.png'; a.href = c.toDataURL('image/png'); a.click();
+});
+</script>
+</body>
+</html>
